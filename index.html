@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>K-Net v8.2 - PFP Edition</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+body { background:#f0f2f5; color:#1c1e21; font-family:system-ui; }
+.glass { background:white; border:1px solid #e4e6eb; border-radius:12px; }
+.hidden { display:none; }
+img { object-fit:cover; }
+/* Menyembunyikan scrollbar navigasi story */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+</style>
+</head>
+
+<body class="max-w-md mx-auto min-h-screen flex flex-col pb-20">
+
+<header class="bg-white p-3 shadow-sm flex justify-between items-center sticky top-0 z-50">
+  <h1 class="text-blue-600 font-black">K-NET v8.2</h1>
+  <div id="me" class="text-xs font-bold flex items-center gap-1 cursor-pointer" onclick="bukaProfilSaya()"></div>
+</header>
+
+<div id="loginBox" class="flex-1 flex flex-col justify-center p-5 gap-3">
+  <h2 class="text-xl font-bold text-center text-blue-600">Login K-Net</h2>
+  
+  <label class="text-xs font-bold text-gray-500">Nama Pengguna:</label>
+  <input id="nameInput" placeholder="Nama kamu" class="p-3 rounded-xl bg-gray-100 outline-none border focus:border-blue-400">
+
+  <label class="text-xs font-bold text-gray-500">Foto Profil (Opsional):</label>
+  <input type="file" id="pfpInput" accept="image/*" class="text-xs bg-gray-50 p-2 rounded-xl border">
+
+  <button onclick="login()" class="bg-blue-600 text-white font-bold p-3 rounded-xl mt-2 shadow-md">
+  LOGIN
+  </button>
+</div>
+
+<main id="app" class="hidden flex-1 flex flex-col">
+
+<section class="p-3 bg-white border-b">
+  <input id="searchInput" placeholder="Cari akun warga..." class="w-full p-2 bg-gray-100 rounded-xl outline-none text-sm">
+  <div id="searchRes" class="text-xs mt-2 space-y-2"></div>
+</section>
+
+<section class="p-3 bg-white border-b">
+  <p class="text-xs font-black text-gray-400 uppercase mb-2">Stories</p>
+  <div class="flex gap-2 items-center">
+    <input id="storyInput" placeholder="Bikin story singkat..." class="flex-1 p-2 bg-gray-100 rounded-xl outline-none text-sm">
+    <button onclick="postStory()" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow">POST</button>
+  </div>
+  <div id="storiesContainer" class="flex gap-3 overflow-x-auto mt-3 no-scrollbar"></div>
+</section>
+
+<section class="p-3 bg-white border-b">
+  <textarea id="postText" placeholder="Tulis sesuatu di feed..." class="w-full p-3 bg-gray-100 rounded-xl outline-none text-sm resize-none h-20"></textarea>
+  <button onclick="createPost()" class="w-full bg-blue-600 text-white font-bold p-2 rounded-xl mt-2 shadow-sm">
+  POST KE FEED
+  </button>
+</section>
+
+<div id="feed" class="p-3 space-y-3"></div>
+
+</main>
+
+<div id="profile" class="hidden fixed inset-0 bg-white p-4 overflow-auto z-50">
+  <button onclick="closeProfile()" class="text-blue-600 font-bold mb-4 flex items-center">← Kembali</button>
+
+  <div class="flex flex-col items-center gap-3">
+    <img id="pPfp" src="" class="w-24 h-24 rounded-full border-2 border-blue-500 shadow-sm">
+    <h2 id="pName" class="font-black text-xl text-gray-800"></h2>
+
+    <div class="w-full space-y-1">
+      <p class="text-xs font-black text-gray-400 uppercase">Bio Pengguna</p>
+      <p id="bioView" class="text-sm bg-gray-50 p-3 rounded-xl border border-dashed text-gray-600 italic"></p>
+    </div>
+
+    <div id="editProfileContainer" class="w-full pt-2 border-t space-y-2">
+      <label class="text-xs font-bold text-gray-500">Ubah Bio:</label>
+      <textarea id="bioInput" placeholder="Tulis bio barumu..." class="w-full p-2 bg-gray-100 rounded-xl text-sm outline-none"></textarea>
+      <button onclick="saveBio()" class="w-full bg-blue-600 text-white p-2 rounded-xl font-bold text-sm shadow">
+      Simpan Perubahan
+      </button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getDatabase, ref, push, set, onChildAdded, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+const app = initializeApp({
+apiKey:"AIzaSyDLTvqUccN2zb-pTVqx_jdhcSMLkuZQ81Q",
+databaseURL:"https://k-net-manual-default-rtdb.asia-southeast1.firebasedatabase.app",
+projectId:"k-net-manual"
+});
+
+const db = getDatabase(app);
+
+// STATE APLIKASI
+let user = localStorage.getItem("user") || "";
+let pfp = localStorage.getItem("pfp") || "";
+let viewing = "";
+let cachedUsers = new Set();
+
+// Default PFP siluet abu-abu jika user tidak mengunggah foto saat login
+const defaultAvatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ccc'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5-4-8-4z'/></svg>";
+
+/* HELPER BADGE VERIFIED KHUSUS */
+const badge = (name) => name === "Keanu Al Fahd" ? " ✅ Verified" : "";
+
+/* LOGIN SYSTEM */
+window.login = function(){
+const name = nameInput.value.trim();
+const file = pfpInput.files[0];
+
+if(!name) return alert("Isi nama kamu dulu!");
+
+user = name;
+localStorage.setItem("user", user);
+
+if(file){
+  const r = new FileReader();
+  r.onload = e => {
+    pfp = e.target.result;
+    localStorage.setItem("pfp", pfp);
+    // Masukkan foto awal ke simpanan database profile
+    set(ref(db, "profiles/" + user + "/pfp"), pfp);
+    start();
+  };
+  r.readAsDataURL(file);
+} else {
+  pfp = defaultAvatar;
+  localStorage.setItem("pfp", pfp);
+  start();
+}
+};
+
+function start(){
+document.getElementById("loginBox").classList.add("hidden");
+document.getElementById("app").classList.remove("hidden");
+
+const myPfp = pfp || defaultAvatar;
+document.getElementById("me").innerHTML = `<img src="${myPfp}" class="w-6 h-6 rounded-full object-cover"> <span>${user}${badge(user)}</span>`;
+
+loadFeed();
+loadStories();
+initSearch();
+}
+
+/* LOGIKA POST FEED REGULER */
+window.createPost = function(){
+if(!postText.value.trim()) return;
+push(ref(db,"posts"),{
+  user,
+  pfp: pfp || defaultAvatar,
+  text: postText.value.trim(),
+  time: Date.now()
+});
+postText.value="";
+};
+
+/* LOGIKA POST STORY */
+window.postStory = function(){
+if(!storyInput.value.trim()) return;
+// Menggunakan metode set agar satu user hanya punya 1 slot status di atas (tidak duplikat/spam)
+set(ref(db,"stories/" + user),{
+  user,
+  pfp: pfp || defaultAvatar,
+  text: storyInput.value.trim(),
+  time: Date.now()
+});
+storyInput.value="";
+alert("Story diposting! Cek deretan bulat di atas feed.");
+};
+
+/* SYNC & LOAD STORIES ROW */
+function loadStories(){
+onValue(ref(db, "stories"), snap => {
+  const data = snap.val() || {};
+  storiesContainer.innerHTML = "";
+
+  Object.values(data).forEach(s => {
+    // Sembunyikan otomatis jika status story sudah berumur lebih dari 24 jam
+    if(Date.now() - s.time > 24 * 60 * 60 * 1000) return;
+
+    cachedUsers.add(s.user);
+    const div = document.createElement("div");
+    div.className = "flex flex-col items-center flex-shrink-0 cursor-pointer";
+    div.onclick = () => alert(`[STORY ${s.user}]\n"${s.text}"`);
+
+    div.innerHTML = `
+      <div class="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-blue-400 to-purple-600">
+        <img src="${s.pfp}" class="w-full h-full rounded-full border-2 border-white object-cover">
+      </div>
+      <span class="text-[10px] mt-1 text-gray-500 max-w-[55px] truncate text-center">${s.user}</span>
+    `;
+    storiesContainer.appendChild(div);
+  });
+});
+}
+
+/* INTEGRASI PENCARIAN WARGA */
+function initSearch(){
+searchInput.oninput = () => {
+  const q = searchInput.value.toLowerCase().trim();
+  if(!q) { searchRes.innerHTML = ""; return; }
+
+  searchRes.innerHTML = [...cachedUsers]
+    .filter(u => u.toLowerCase().includes(q))
+    .slice(0, 5)
+    .map(u => `
+      <div class="flex justify-between items-center bg-gray-50 p-2 rounded-xl border">
+        <span class="font-bold text-gray-700 text-xs">${u}${badge(u)}</span>
+        <button onclick="openProfile('${u}')" class="text-xs text-blue-600 font-bold hover:underline">Lihat Profil</button>
+      </div>`).join("");
+};
+}
+
+/* DETAIL DATA PROFIL USER */
+window.openProfile = function(name){
+viewing = name;
+document.getElementById("profile").classList.remove("hidden");
+document.getElementById("pName").innerText = name + badge(name);
+
+// Sembunyikan komponen ketik & simpan bio jika sedang mengintip profil orang lain
+editProfileContainer.style.display = (name === user) ? "block" : "none";
+
+/* Ambil bio & PFP murni dari database target */
+onValue(ref(db,"profiles/"+name), snap => {
+  const d = snap.val() || {};
+  bioView.innerText = d.bio || "Belum ada bio resmi.";
+  bioInput.value = d.bio || "";
+  pPfp.src = d.pfp || defaultAvatar; // JIKA DATABASE KOSONG, BAWA KE DEFAULT AVATAR SILUET
+});
+};
+
+window.bukaProfilSaya = () => user && openProfile(user);
+
+/* SIMPAN PERUBAHAN BIO */
+window.saveBio = function(){
+if(viewing !== user) return;
+set(ref(db,"profiles/"+user),{
+  bio: bioInput.value.trim(),
+  pfp: pfp || defaultAvatar
+});
+alert("Profilmu berhasil diperbarui! 😎🔥");
+};
+
+window.closeProfile = function(){
+document.getElementById("profile").classList.add("hidden");
+searchRes.innerHTML = "";
+searchInput.value = "";
+};
+
+/* RENDER FEED UTAMA */
+function loadFeed(){
+onChildAdded(ref(db,"posts"), snap => {
+  const d = snap.val();
+  cachedUsers.add(d.user);
+
+  const el = document.createElement("div");
+  el.className = "glass p-3 space-y-2 shadow-sm";
+
+  el.innerHTML = `
+    <div class="flex gap-2 items-center">
+      <img src="${d.pfp || defaultAvatar}" class="w-7 h-7 rounded-full object-cover">
+      <b onclick="openProfile('${d.user}')" class="text-blue-600 text-sm cursor-pointer hover:underline">${d.user}${badge(d.user)}</b>
+    </div>
+    <p class="text-sm text-gray-700 whitespace-pre-wrap">${d.text}</p>
+  `;
+  
+  feed.prepend(el); // Postingan terbaru otomatis naik ke baris paling atas feed
+});
+}
+
+/* ENGINE AUTO LOGIN DIRECT CHECK */
+if(user){
+start();
+}
+</script>
+
+</body>
+</html>
